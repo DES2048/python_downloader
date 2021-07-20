@@ -26,33 +26,52 @@ def payloaded_task_factory(loop,coro,payload):
          
 DownloadResult = namedtuple('DownloadResult', 'url status error_message')
 
+
 def print_dn_status(url, error_message=None):
     status = 'OK' if error_message is None else 'FAIL'
     error = '' if error_message is None else ' ' + error_message
     
     print(f'({tasks_counter+1}/{tasks_all}) - {url}: {status}{error}')
+
+
+async def request_with_retry(method: str, url:str, session: aiohttp.ClientSession, retries=5):
+    last_err = None
     
-async def download_file(session, url, filename):
+    for _ in range(retries):
+        try:
+            async with session.get(url) as r:
+                return r
+        except aiohttp.ClientConnectionError as e:
+            last_err = e
+    
+    raise last_err
+
+
+async def download_file(session: aiohttp.ClientSession, url: str, filename: str):
     error_message = None
     status = 200
     
-    await asyncio.sleep(1)
-    
+    # await asyncio.sleep(1)
+    # TODO  retry on connection or timeout error   
     try:
-        async with session.get(url) as r:
-            if r.ok:
+        r = await request_with_retry(
+            url=url,
+            method="GET",
+            session=session
+        )
+        if r.ok:
             
-                content = await r.read()
+            content = await r.read()
                 
-                with open(filename, 'wb') as f:
-                    f.write(content)
+            with open(filename, 'wb') as f:
+                f.write(content)
                
-            else:
-                status = r.status,
-                error_message=status
+        else:
+            status = r.status,
+            error_message=status
      
-    except aiohttp.ClientPayloadError:
-        error_message = 'payload error'
+    except aiohttp.ClientError as e:
+        error_message = str(e)
         status = 0
     finally:
         print_dn_status(url, error_message)
@@ -102,7 +121,8 @@ def create_dn_tasks(session: aiohttp.ClientSession, links: Iterable, dn_folder: 
         task.add_done_callback(_done_callback)
     
     return tasks
-    
+
+
 async def download_links(links, content_folder):
     
     global tasks_all
@@ -111,7 +131,7 @@ async def download_links(links, content_folder):
     
     print('*** START DOWNLOADING ***')
     
-    connector= aiohttp.TCPConnector(limit=30)
+    connector= aiohttp.TCPConnector(limit=10)
     
     async with aiohttp.ClientSession(
         connector=connector
