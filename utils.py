@@ -8,6 +8,8 @@ from typing import List, Set, Iterable
 # PLAN
 Link = namedtuple("Link", 'url name size')
 
+# TODO close file if filename str
+# TODO custom json decode
 def read_json(filename:any) -> List[Link]:
     fp = None
     if type(filename) == str:
@@ -21,7 +23,7 @@ def read_json(filename:any) -> List[Link]:
         Link(e['url'], e['name'], int(e['size'])) for e in content
     ]
 
-
+# TODO check folder creation permission
 def ensure_download_folder(folder_name:str) -> None:
     if not os.path.exists(folder_name):
         os.mkdir(folder_name)
@@ -45,6 +47,7 @@ def filter_links_by_cmp_file(links, cmp_file):
         filter(lambda e: e.url not in cmp_set, links)
     )
  
+
 def get_downloable_links(links_src,content_folder, done_links=None, nums=None):
      
     links = read_json(links_src)
@@ -63,10 +66,12 @@ def get_downloable_links(links_src,content_folder, done_links=None, nums=None):
     
     if nums:
         return links[:nums]
-    
+
+
 def write_result(results, links_done_file):
     path = Path(links_done_file)
     
+    # TODO check file open mode
     mode = 'a' if path.exists() else 'w'
     
     with open(links_done_file, mode)  as f:
@@ -75,6 +80,7 @@ def write_result(results, links_done_file):
                  f'{result.url}\n' 
                   for result in results if result.status==200)
           )   
+
 
 def bytes_represent(size):
     if size < 1024:
