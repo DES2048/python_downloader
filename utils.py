@@ -8,20 +8,21 @@ from typing import List, Set, Iterable
 # PLAN
 Link = namedtuple("Link", 'url name size')
 
+def link_object_hook(obj):
+    return Link(obj['url'], obj['name'], int(obj.get('size', 0)))
+
 # TODO close file if filename str
-# TODO custom json decode
 def read_json(filename:any) -> List[Link]:
     fp = None
     if type(filename) == str:
-        fp=open(filename)
+        fp=open(filename, 'rt')
     else:
         fp=filename
+        
+    with fp as f:
+        links = json.load(fp, object_hook=link_object_hook)
     
-    content = json.load(fp)
-    
-    return [
-        Link(e['url'], e['name'], int(e['size'])) for e in content
-    ]
+        return links
 
 # TODO check folder creation permission
 def ensure_download_folder(folder_name:str) -> None:
@@ -66,6 +67,8 @@ def get_downloable_links(links_src,content_folder, done_links=None, nums=None):
     
     if nums:
         return links[:nums]
+    else:
+        return links
 
 
 def write_result(results, links_done_file):

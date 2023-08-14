@@ -5,24 +5,12 @@ from collections import namedtuple
 from typing import Iterable, List
 from utils import Link
 
+
 tasks_all:int = 0
 tasks_done:int = 0
 tasks_failed:int =0
 tasks_counter:int =0
 
-
-class PayloadedTask(asyncio.Task):
-    
-    def __init__(self, coro, payload, *, loop=None,name=None):
-        super().__init__(coro, loop=loop, name=name)
-        self._payload=payload
-   
-    def payload(self):
-        return self._payload
-
-
-def payloaded_task_factory(loop,coro,payload):
-    return PayloadedTask(coro,loop)
          
 DownloadResult = namedtuple('DownloadResult', 'url status error_message')
 
@@ -34,30 +22,35 @@ def print_dn_status(url, error_message=None):
     print(f'({tasks_counter+1}/{tasks_all}) - {url}: {status}{error}')
 
 
-async def request_with_retry(method: str, url:str, session: aiohttp.ClientSession, retries=5):
+async def request_with_retry(method: str, url:str, 
+                             session: aiohttp.ClientSession, 
+                             retries=5) -> aiohttp.ClientResponse:
+    
     last_err = None
     
     for _ in range(retries):
         try:
-            async with session.get(url) as r:
-                return r
-        except aiohttp.ClientConnectionError as e:
+            return await session.get(url)
+        except (aiohttp.ClientConnectionError, asyncio.TimeoutError) as e:
             last_err = e
     
     raise last_err
 
-
-async def download_file(session: aiohttp.ClientSession, url: str, filename: str):
+# FIXME repeated task counter when download fail
+async def download_file(session: aiohttp.ClientSession, url: str, filename: str, 
+                        retries: int=5) -> DownloadResult:
     error_message = None
     status = 200
     
     # await asyncio.sleep(1)
-    # TODO  retry on connection or timeout error   
+    # TODO  retry on connection or timeout error    
+    r = None
     try:
         r = await request_with_retry(
             url=url,
             method="GET",
-            session=session
+            session=session,
+            retries=retries
         )
         if r.ok:
             
@@ -67,13 +60,18 @@ async def download_file(session: aiohttp.ClientSession, url: str, filename: str)
                 f.write(content)
                
         else:
-            status = r.status,
-            error_message=status
+            status = r.status
+            error_message=str(status)
      
-    except aiohttp.ClientError as e:
-        error_message = str(e)
+    except (aiohttp.ClientError, aiohttp.ClientConnectionError, asyncio.TimeoutError) as e:
+        print('catch this!')
+        
+        error_message = str(e) if str(e) else str(type(e).__name__)
         status = 0
     finally:
+        if r is not None:
+            r.close()
+        
         print_dn_status(url, error_message)
 
     return DownloadResult(
@@ -90,7 +88,7 @@ def get_results_from_done_tasks(tasks):
     ]
     
 
-def create_dn_tasks(session: aiohttp.ClientSession, links: Iterable, dn_folder: str) -> List[asyncio.Task]:
+def create_dn_tasks(session: aiohttp.ClientSession, links: Iterable[Link], dn_folder: str) -> List[asyncio.Task]:
     
     def _done_callback(task):
         
@@ -123,7 +121,7 @@ def create_dn_tasks(session: aiohttp.ClientSession, links: Iterable, dn_folder: 
     return tasks
 
 
-async def download_links(links, content_folder):
+async def download_links(links: Iterable[Link], content_folder: str, conns: int=10):
     
     global tasks_all
     
@@ -131,10 +129,11 @@ async def download_links(links, content_folder):
     
     print('*** START DOWNLOADING ***')
     
-    connector= aiohttp.TCPConnector(limit=10)
+    connector= aiohttp.TCPConnector(limit=conns)
     
     async with aiohttp.ClientSession(
-        connector=connector
+        connector=connector,
+        timeout=aiohttp.ClientTimeout(total=15)
     ) as session:
        
         dn_task = create_dn_tasks(
@@ -150,7 +149,9 @@ async def download_links(links, content_folder):
                 *dn_task
             )
         except Exception as e:
-            print(repr(e))
+            # print(repr(e))
+            from traceback import print_exc
+            print_exc()
             # gather results from done tasks
             results = get_results_from_done_tasks(
                 dn_task

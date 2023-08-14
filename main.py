@@ -36,6 +36,11 @@ def config_argparser():
         type=int,
         help='nums of links to download'
     )
+    parser.add_argument(
+        '-y',
+        action='store_true',
+        help='start diwnload without confirm'
+    )
     return parser
 
 def confirm_action(message, default='yes', exit_on_abort=True):
@@ -74,9 +79,10 @@ def main():
     size_str = bytes_represent(
         links_total_size(links)
     )
-    confirm_message = f'{size_str} in {len(links)} file(s) will be downloaded.Continue'
+    if not args.y:
+        confirm_message = f'{size_str} in {len(links)} file(s) will be downloaded.Continue'
     
-    confirm_action(confirm_message)
+        confirm_action(confirm_message)
 
         
     result = asyncio.get_event_loop() \
